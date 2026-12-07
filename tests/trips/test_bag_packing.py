@@ -1,6 +1,8 @@
 from decimal import Decimal
 
 import pytest
+from django.conf import settings
+from django.db.models.query import QuerySet
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
@@ -19,6 +21,26 @@ from apps.trips.services import (
 )
 
 pytestmark = pytest.mark.django_db
+
+
+def test_locked_bag_lookup_compiles_on_postgresql_with_nullable_trip_relation(owner, monkeypatch):
+    from django.db.backends.postgresql.base import DatabaseWrapper
+    from apps.trips.services import get_bag_for_actor
+
+    postgres = DatabaseWrapper(settings.DATABASES["default"], alias="postgresql_compile_probe")
+    assert postgres.features.has_select_for_update
+    monkeypatch.setattr(postgres, "get_autocommit", lambda: False)
+
+    def compile_locked_query(queryset):
+        sql, _ = queryset.query.get_compiler(connection=postgres).as_sql()
+        assert f'FOR UPDATE OF "{Bag._meta.db_table}"' in sql
+        trip_table = Bag._meta.get_field("trip").related_model._meta.db_table
+        assert f'LEFT OUTER JOIN "{trip_table}"' not in sql
+        return None
+
+    monkeypatch.setattr(QuerySet, "first", compile_locked_query)
+    with pytest.raises(Bag.DoesNotExist):
+        get_bag_for_actor(actor=owner, bag_id=1, lock=True)
 
 
 def test_bag_services_scope_every_lookup_and_mutation_to_member_household(owner, other_owner, household, other_household):

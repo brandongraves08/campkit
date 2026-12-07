@@ -578,9 +578,10 @@ def _bag_for_actor(*, bag_id, actor, lock=False):
         raise Bag.DoesNotExist("Bag not found.")
     bags = Bag.objects.filter(household__memberships__user=actor)
     if lock:
-        bags = bags.select_for_update()
+        bags = bags.select_for_update(of=("self",))
     try:
-        bag = bags.filter(pk=bag_id).select_related("trip", "household").first()
+        related = ("household",) if lock else ("trip", "household")
+        bag = bags.filter(pk=bag_id).select_related(*related).first()
     except (TypeError, ValueError, ValidationError):
         bag = None
     if bag is None:
