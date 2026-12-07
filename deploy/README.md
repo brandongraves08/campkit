@@ -21,7 +21,7 @@ proxy must set that header.
 ## Files
 
 ```
-Dockerfile          non-root image; pins Django/psycopg from pyproject.toml + gunicorn
+Dockerfile          non-root image; pins Django/OAuth toolkit/psycopg from pyproject.toml + gunicorn
 compose.yaml        db + web, healthchecks, loopback ports, named volumes
 .env.example        every setting, no real secret; copy to .env
 deploy/backup.sh    PostgreSQL dump + media archive, checksummed, pruned

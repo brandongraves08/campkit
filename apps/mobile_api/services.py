@@ -1,7 +1,8 @@
 from django.core.exceptions import ValidationError
 
 from apps.households.models import Household
-from apps.trips.models import Trip
+from apps.inventory.services import list_gear
+from apps.trips.models import Bag, BagItem, Trip
 from apps.trips.services import list_trips
 
 
@@ -17,6 +18,10 @@ def active_household_for_member(*, household_id, member):
         return Household.objects.filter(memberships__user=member).get(pk=household_id)
     except (Household.DoesNotExist, TypeError, ValueError, ValidationError):
         return None
+
+
+def household_gear_for_member(*, member, household):
+    return list_gear(actor=member, household=household)
 
 
 def trips_for_member_household(*, member, household):
