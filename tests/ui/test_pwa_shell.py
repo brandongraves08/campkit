@@ -60,7 +60,8 @@ def test_root_service_worker_never_runtime_caches_authenticated_or_api_responses
     assert response["Service-Worker-Allowed"] == "/"
     source = b"".join(response.streaming_content).decode()
     assert "addEventListener('fetch'" in source or 'addEventListener("fetch"' in source
-    assert "event.respondWith(fetch(request))" in source
+    assert "event.respondWith(fetch(request, { cache: 'no-store' }))" in source
+    assert "cache: 'no-store'" in source
     assert "caches.open" not in source
     assert "cache.put" not in source
     assert "/api/" not in source
