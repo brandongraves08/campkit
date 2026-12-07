@@ -21,7 +21,7 @@ proxy must set that header.
 ## Files
 
 ```
-Dockerfile          non-root image; pins Django/psycopg from pyproject.toml + gunicorn
+Dockerfile          non-root image; pins Django/OAuth toolkit/psycopg from pyproject.toml + gunicorn
 compose.yaml        db + web, healthchecks, loopback ports, named volumes
 .env.example        every setting, no real secret; copy to .env
 deploy/backup.sh    PostgreSQL dump + media archive, checksummed, pruned
@@ -127,6 +127,19 @@ server {
 Django does not serve static files when `DEBUG=false`; the proxy must serve
 `/static/` from the collected volume. That proxy configuration is operator
 territory and is not shipped here.
+
+## Native mobile API
+
+The native client API is available only on the private LAN/VPN HTTPS origin
+served by this reverse proxy; it is not intended for public exposure. Configure
+the client with that origin plus `/api/mobile/v1/` and use the existing member
+browser login with OAuth authorization code + PKCE (`S256`). The provider scope
+is `mobile:packing`; the endpoint/data/error contract is documented in the
+[mobile API contract](../docs/mobile-api-contract.md).
+
+The repository does not provision the OAuth Application/client record, ship a
+mobile app, or include a production deployment. Do not send bearer tokens over
+plaintext HTTP. Existing web and MCP interfaces remain separate contracts.
 
 ## Backup
 

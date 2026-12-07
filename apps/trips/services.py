@@ -28,6 +28,20 @@ class SeedResult:
     skipped: int
 
 
+class TripGearVersionConflict(Exception):
+    def __init__(self, *, packed, version):
+        self.packed = packed
+        self.version = version
+        super().__init__("Packing entry changed.")
+
+
+class BagItemVersionConflict(Exception):
+    def __init__(self, *, packed, version):
+        self.packed = packed
+        self.version = version
+        super().__init__("Bag packing entry changed.")
+
+
 def _require_packing_mutable(trip):
     if trip.status in _READ_ONLY_TRIP_STATUSES:
         raise ValidationError(_READ_ONLY_PACKING_MESSAGE)
@@ -456,10 +470,38 @@ def set_trip_gear_packed(*, trip_id, entry_id, packed, actor):
         entry = None
     if entry is None:
         raise TripGear.DoesNotExist("Trip gear not found.")
-    entry.packed = bool(packed)
-    entry.full_clean()
-    entry.save(update_fields=["packed"])
+    packed = bool(packed)
+    if entry.packed != packed:
+        entry.packed = packed
+        entry.version += 1
+        entry.full_clean()
+        entry.save(update_fields=["packed", "version"])
     return entry
+
+
+@transaction.atomic
+def set_trip_gear_packed_versioned(*, trip_id, entry_id, packed, base_version, actor):
+    """Set a trip packing state only when its version matches the client base."""
+    if type(packed) is not bool:
+        raise ValidationError({"packed": "Packed must be a boolean."})
+    if isinstance(base_version, bool) or not isinstance(base_version, int) or base_version < 1:
+        raise ValidationError({"base_version": "Base version must be a positive integer."})
+
+    trip = _trip_for_member_actor(trip_id=trip_id, actor=actor, lock=True)
+    _require_packing_mutable(trip)
+    entry = TripGear.objects.select_for_update().filter(trip=trip, pk=entry_id).first()
+    if entry is None:
+        raise TripGear.DoesNotExist("Trip gear not found.")
+    if entry.version != base_version:
+        raise TripGearVersionConflict(packed=entry.packed, version=entry.version)
+    if entry.packed == packed:
+        return entry, False
+
+    entry.packed = packed
+    entry.version += 1
+    entry.full_clean()
+    entry.save(update_fields=["packed", "version"])
+    return entry, True
 
 
 def trip_packing_list(*, trip_id, actor):
@@ -557,6 +599,10 @@ def _bag_quantity(value):
     return value
 
 
+def _positive_bag_quantity(quantity):
+    return _bag_quantity(quantity)
+
+
 def _bag_entry_for_update(*, bag, entry_id, lock=False):
     try:
         if isinstance(entry_id, bool):
@@ -652,13 +698,15 @@ def add_bag_item(*, actor, bag_id, gear_item_id, quantity):
 
 
 @transaction.atomic
-def update_bag_item_quantity(*, actor, bag_id, entry_id, quantity):
+def update_bag_item_quantity(*, actor, bag_id, entry_id, quantity, base_version=None):
     bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
     _require_bag_mutable(bag)
     quantity = _bag_quantity(quantity)
     entry = _bag_entry_for_update(bag=bag, entry_id=entry_id, lock=True)
     if entry is None:
         raise BagItem.DoesNotExist("Bag entry not found.")
+    if base_version is not None and entry.version != base_version:
+        raise BagItemVersionConflict(packed=entry.packed, version=entry.version)
     entry.quantity = quantity
     entry.version += 1
     entry.full_clean()
@@ -683,17 +731,39 @@ def set_bag_item_packed(*, actor, bag_id, entry_id, packed):
 
 
 @transaction.atomic
-def remove_bag_item(*, actor, bag_id, entry_id):
+def set_bag_item_packed_versioned(*, bag_id, entry_id, packed, base_version, actor):
+    if type(packed) is not bool:
+        raise ValidationError({"packed": "Packed must be a boolean."})
+    if isinstance(base_version, bool) or not isinstance(base_version, int) or base_version < 1:
+        raise ValidationError({"base_version": "Base version must be a positive integer."})
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
+    _require_bag_mutable(bag)
+    entry = _bag_entry_for_update(bag=bag, entry_id=entry_id, lock=True)
+    if entry.version != base_version:
+        raise BagItemVersionConflict(packed=entry.packed, version=entry.version)
+    if entry.packed == packed:
+        return entry, False
+    entry.packed = packed
+    entry.version += 1
+    entry.full_clean()
+    entry.save(update_fields=["packed", "version"])
+    return entry, True
+
+
+@transaction.atomic
+def remove_bag_item(*, actor, bag_id, entry_id, base_version=None):
     bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
     _require_bag_mutable(bag)
     entry = _bag_entry_for_update(bag=bag, entry_id=entry_id, lock=True)
     if entry is None:
         raise BagItem.DoesNotExist("Bag entry not found.")
+    if base_version is not None and entry.version != base_version:
+        raise BagItemVersionConflict(packed=entry.packed, version=entry.version)
     entry.delete()
 
 
 @transaction.atomic
-def move_bag_item(*, actor, source_bag_id, entry_id, destination_bag_id):
+def move_bag_item(*, actor, source_bag_id, entry_id, destination_bag_id, base_version=None):
     source = _bag_for_actor(actor=actor, bag_id=source_bag_id, lock=True)
     destination = _bag_for_actor(actor=actor, bag_id=destination_bag_id, lock=True)
     _require_bag_mutable(source)
@@ -701,6 +771,8 @@ def move_bag_item(*, actor, source_bag_id, entry_id, destination_bag_id):
     if source.household_id != destination.household_id:
         raise Bag.DoesNotExist("Bag not found.")
     entry = _bag_entry_for_update(bag=source, entry_id=entry_id, lock=True)
+    if base_version is not None and entry.version != base_version:
+        raise BagItemVersionConflict(packed=entry.packed, version=entry.version)
     if BagItem.objects.filter(bag=destination, gear_item_id=entry.gear_item_id).exists():
         raise ValidationError("This gear is already in the destination bag.")
     moved = BagItem(bag=destination, gear_item=entry.gear_item, quantity=entry.quantity, packed=False, version=1)
