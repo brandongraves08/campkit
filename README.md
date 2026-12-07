@@ -166,6 +166,10 @@ CampKit is a server-rendered **Django 5.2** application (Python **3.12+**) organ
 
 The repository also includes a versioned REST API (`/api/v1/`) and a JSON-RPC stdio MCP server for Hermes. These adapters delegate to shared domain services, so they apply the same account access boundaries and business rules as the UI. MCP exposes an allowlist of tools; sensitive mutations require explicit confirmation, and destructive bulk/delete/purchase actions are not exposed. See `apps/api/`, `apps/mcp/`, and their tests. The MCP server is started as a local subprocess by an operator; this repository does not register it with Hermes automatically.
 
+## Install on iPhone
+
+Open CampKit in Safari, tap **Share**, choose **Add to Home Screen**, confirm the name, then tap **Add**. CampKit remains a private authenticated app; the service worker deliberately does not store household pages or API data offline.
+
 ## Local development
 
 Requirements: Python 3.12 or later and Git. The following commands install the app and test extras, then run the complete suite using the repository's test configuration (SQLite; no production database or deployed service is contacted):
