@@ -5,6 +5,9 @@
   "use strict";
 
   const forms = document.querySelectorAll("form[data-confirm]");
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).catch(() => {});
+  }
   forms.forEach((form) => {
     form.addEventListener("submit", (event) => {
       const message = form.getAttribute("data-confirm");
