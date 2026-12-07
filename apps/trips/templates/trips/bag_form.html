@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ bag.name }} · CampKit{% endblock %}
+{% block content %}<div class="page-head"><h1>Edit bag</h1><p class="lede">Rename or change this bag’s optional trip link.</p></div><div class="card"><form method="post">{% csrf_token %}{{ form.as_p }}<button class="button button-primary" type="submit">Save bag</button></form></div><p><a href="{% url 'trips:bag_detail' bag.pk %}">Cancel</a></p>{% endblock %}

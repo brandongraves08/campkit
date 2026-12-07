@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.households.permissions import require_household_member
 from apps.inventory.services import get_gear_item, packed_gear_weight_totals
-from apps.trips.models import GearKit, GearKitItem, Trip, TripGear
+from apps.trips.models import Bag, BagItem, GearKit, GearKitItem, Trip, TripGear
 
 SOURCE_KIND_KIT = "kit"
 SOURCE_KIND_COMPLETED_TRIP = "completed_trip"
@@ -529,3 +529,202 @@ def cancel_trip(*, trip_id, actor):
     trip.status = Trip.Status.CANCELLED
     trip.save(update_fields=["status", "updated_at"])
     return trip
+
+
+def _bag_for_actor(*, bag_id, actor, lock=False):
+    if actor is None or not getattr(actor, "is_authenticated", False):
+        raise Bag.DoesNotExist("Bag not found.")
+    bags = Bag.objects.filter(household__memberships__user=actor)
+    if lock:
+        bags = bags.select_for_update()
+    try:
+        bag = bags.filter(pk=bag_id).select_related("trip", "household").first()
+    except (TypeError, ValueError, ValidationError):
+        bag = None
+    if bag is None:
+        raise Bag.DoesNotExist("Bag not found.")
+    return bag
+
+
+def _require_bag_mutable(bag):
+    if bag.trip_id and bag.trip.status in _READ_ONLY_TRIP_STATUSES:
+        raise ValidationError("Completed and cancelled trips keep read-only bags.")
+
+
+def _bag_quantity(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 32767:
+        raise ValidationError({"quantity": "Bag quantity must be a whole number from 1 to 32767."})
+    return value
+
+
+def _bag_entry_for_update(*, bag, entry_id, lock=False):
+    try:
+        if isinstance(entry_id, bool):
+            raise ValueError
+        entry_id = int(entry_id)
+        if entry_id < 1:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise BagItem.DoesNotExist("Bag entry not found.")
+    entries = BagItem.objects.filter(bag=bag, pk=entry_id)
+    if lock:
+        entries = entries.select_for_update()
+    entry = entries.select_related("gear_item").first()
+    if entry is None:
+        raise BagItem.DoesNotExist("Bag entry not found.")
+    return entry
+
+
+@transaction.atomic
+def list_bags(*, actor, household):
+    actual = require_household_member(actor, household.pk)
+    return Bag.objects.filter(household=actual).select_related("trip").prefetch_related("items__gear_item").order_by("name", "pk")
+
+
+@transaction.atomic
+def get_bag_for_actor(*, actor, bag_id, lock=False):
+    return _bag_for_actor(actor=actor, bag_id=bag_id, lock=lock)
+
+
+@transaction.atomic
+def create_bag(*, actor, household, name, trip_id=None):
+    actual = require_household_member(actor, household.pk)
+    name = str(name or "").strip()
+    if not name or len(name) > 160:
+        raise ValidationError({"name": "Bag name is required and must be 160 characters or fewer."})
+    trip = None
+    if trip_id is not None:
+        trip = Trip.objects.filter(household=actual, household__memberships__user=actor, pk=trip_id).first()
+        if trip is None:
+            raise Trip.DoesNotExist("Trip not found.")
+        if trip.status in _READ_ONLY_TRIP_STATUSES:
+            raise ValidationError("Completed and cancelled trips cannot have mutable bags.")
+    bag = Bag(household=actual, created_by=actor, name=name, trip=trip)
+    bag.full_clean()
+    bag.save()
+    return bag
+
+
+@transaction.atomic
+def update_bag(*, actor, bag_id, name=None, trip_id="__unchanged__"):
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
+    _require_bag_mutable(bag)
+    if name is not None:
+        name = str(name).strip()
+        if not name or len(name) > 160:
+            raise ValidationError({"name": "Bag name is required and must be 160 characters or fewer."})
+        bag.name = name
+    if trip_id != "__unchanged__":
+        trip = None
+        if trip_id is not None:
+            trip = Trip.objects.filter(household_id=bag.household_id, household__memberships__user=actor, pk=trip_id).first()
+            if trip is None:
+                raise Trip.DoesNotExist("Trip not found.")
+            if trip.status in _READ_ONLY_TRIP_STATUSES:
+                raise ValidationError("Completed and cancelled trips cannot have mutable bags.")
+        bag.trip = trip
+    bag.full_clean()
+    bag.save(update_fields=["name", "trip", "updated_at"])
+    return bag
+
+
+@transaction.atomic
+def delete_bag(*, actor, bag_id):
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
+    _require_bag_mutable(bag)
+    bag.delete()
+
+
+@transaction.atomic
+def add_bag_item(*, actor, bag_id, gear_item_id, quantity):
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
+    _require_bag_mutable(bag)
+    quantity = _bag_quantity(quantity)
+    gear = get_gear_item(actor=actor, household=bag.household, item_id=gear_item_id)
+    item = BagItem(bag=bag, gear_item=gear, quantity=quantity)
+    item.full_clean()
+    try:
+        with transaction.atomic():
+            item.save()
+    except IntegrityError as exc:
+        raise ValidationError("This gear is already in the bag.") from exc
+    return item
+
+
+@transaction.atomic
+def update_bag_item_quantity(*, actor, bag_id, entry_id, quantity):
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
+    _require_bag_mutable(bag)
+    quantity = _bag_quantity(quantity)
+    entry = _bag_entry_for_update(bag=bag, entry_id=entry_id, lock=True)
+    if entry is None:
+        raise BagItem.DoesNotExist("Bag entry not found.")
+    entry.quantity = quantity
+    entry.version += 1
+    entry.full_clean()
+    entry.save(update_fields=["quantity", "version"])
+    return entry
+
+
+@transaction.atomic
+def set_bag_item_packed(*, actor, bag_id, entry_id, packed):
+    if type(packed) is not bool:
+        raise ValidationError({"packed": "Packed state must be true or false."})
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
+    _require_bag_mutable(bag)
+    entry = _bag_entry_for_update(bag=bag, entry_id=entry_id, lock=True)
+    if entry is None:
+        raise BagItem.DoesNotExist("Bag entry not found.")
+    entry.packed = packed
+    entry.version += 1
+    entry.full_clean()
+    entry.save(update_fields=["packed", "version"])
+    return entry
+
+
+@transaction.atomic
+def remove_bag_item(*, actor, bag_id, entry_id):
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id, lock=True)
+    _require_bag_mutable(bag)
+    entry = _bag_entry_for_update(bag=bag, entry_id=entry_id, lock=True)
+    if entry is None:
+        raise BagItem.DoesNotExist("Bag entry not found.")
+    entry.delete()
+
+
+@transaction.atomic
+def move_bag_item(*, actor, source_bag_id, entry_id, destination_bag_id):
+    source = _bag_for_actor(actor=actor, bag_id=source_bag_id, lock=True)
+    destination = _bag_for_actor(actor=actor, bag_id=destination_bag_id, lock=True)
+    _require_bag_mutable(source)
+    _require_bag_mutable(destination)
+    if source.household_id != destination.household_id:
+        raise Bag.DoesNotExist("Bag not found.")
+    entry = _bag_entry_for_update(bag=source, entry_id=entry_id, lock=True)
+    if BagItem.objects.filter(bag=destination, gear_item_id=entry.gear_item_id).exists():
+        raise ValidationError("This gear is already in the destination bag.")
+    moved = BagItem(bag=destination, gear_item=entry.gear_item, quantity=entry.quantity, packed=False, version=1)
+    moved.full_clean()
+    moved.save()
+    entry.delete()
+    return moved
+
+
+def bag_packing_list(*, actor, bag_id):
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id)
+    return list(BagItem.objects.filter(bag=bag).select_related("gear_item").order_by("gear_item__name", "pk"))
+
+
+def bag_readiness(*, actor, bag_id):
+    bag = _bag_for_actor(actor=actor, bag_id=bag_id)
+    entries = list(BagItem.objects.filter(bag=bag).select_related("gear_item"))
+    packed = [entry for entry in entries if entry.packed]
+    weights = {"estimated_grams": 0, "confirmed_grams": 0}
+    for entry in packed:
+        key = "confirmed_grams" if entry.gear_item.verification_status == "confirmed" else "estimated_grams"
+        weights[key] += (entry.gear_item.weight_grams or 0) * entry.quantity
+    weights["total_grams"] = weights["estimated_grams"] + weights["confirmed_grams"]
+    return {
+        "bag": bag, "total_items": len(entries), "packed_items": len(packed),
+        "packed_quantity": sum(entry.quantity for entry in packed), "weights": weights,
+    }

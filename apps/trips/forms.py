@@ -1,5 +1,17 @@
 from django import forms
 
+from apps.trips.models import Trip
+
+
+class BagForm(forms.Form):
+    name = forms.CharField(max_length=160, label="Bag name")
+    trip = forms.ModelChoiceField(queryset=Trip.objects.none(), required=False, label="Trip (optional)")
+
+    def __init__(self, *args, trips, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["trip"].queryset = trips
+        self.fields["trip"].empty_label = "Standalone bag"
+
 
 class SaveGearKitForm(forms.Form):
     name = forms.CharField(max_length=160, label="Kit name")

@@ -228,7 +228,7 @@ def test_gear_delete_protection_is_friendly_and_rolls_back_audit(client, owner, 
     response = client.post(reverse("inventory:gear_delete", args=[gear.pk]))
     assert response.status_code == 302
     page = client.get(response["Location"])
-    assert b"cannot be deleted while it is referenced by a trip or saved kit" in page.content.lower(), page.content.decode()
+    assert b"cannot be deleted while it is referenced by a trip, saved kit, or bag" in page.content.lower(), page.content.decode()
     assert reverse("trips:trip_list").encode() in page.content
     assert reverse("trips:gear_kit_list").encode() in page.content
     assert GearItem.objects.filter(pk=gear.pk).exists()

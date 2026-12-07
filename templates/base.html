@@ -23,6 +23,7 @@
               <ul>
                 <li><a href="{% url 'dashboard' %}"{% if nav == "overview" %} aria-current="page"{% endif %}>Overview</a></li>
                 <li><a href="{% url 'trips:trip_list' %}"{% if nav == "trips" %} aria-current="page"{% endif %}>Trips</a></li>
+                <li><a href="{% url 'trips:bag_list' %}"{% if nav == "bags" %} aria-current="page"{% endif %}>Bags</a></li>
                 <li><a href="{% url 'inventory:gear_list' %}"{% if nav == "gear" %} aria-current="page"{% endif %}>Gear</a></li>
                 <li><a href="{% url 'inventory:pantry_list' %}"{% if nav == "pantry" %} aria-current="page"{% endif %}>Pantry</a></li>
                 <li><a href="{% url 'intake:list' %}"{% if nav == "intake" %} aria-current="page"{% endif %}>Smart intake</a></li>
@@ -56,7 +57,7 @@
             <li role="{% if 'error' in message.tags %}alert{% else %}status{% endif %}">
               {{ message }}
               {% if 'protected-gear' in message.tags %}
-                Remove it from <a href="{% url 'trips:trip_list' %}">Trips</a> or <a href="{% url 'trips:gear_kit_list' %}">Saved gear kits</a>, then retry.
+                Remove it from <a href="{% url 'trips:trip_list' %}">Trips</a>, <a href="{% url 'trips:gear_kit_list' %}">Saved gear kits</a>, or <a href="{% url 'trips:bag_list' %}">bags</a>, then retry.
               {% endif %}
             </li>
           {% endfor %}

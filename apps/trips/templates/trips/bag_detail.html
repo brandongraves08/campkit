@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ bag.name }} · Bags · CampKit{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ bag.name }}</h1><p class="lede">{% if bag.trip %}Trip: {{ bag.trip.name }}{% else %}Standalone bag{% endif %}</p></div>
+<p><a class="button" href="{% url 'trips:bag_list' %}">All bags</a>{% if packing_mutable %} <a class="button" href="{% url 'trips:bag_edit' bag.pk %}">Edit bag</a>{% endif %}</p>
+{% if not packing_mutable %}<p class="notice" role="status">This completed or cancelled trip bag is read-only.</p>{% endif %}
+<section aria-labelledby="bag-readiness-heading"><h2 id="bag-readiness-heading">Packing progress</h2>
+<p>{{ readiness.packed_items }} of {{ readiness.total_items }} entries packed ({{ readiness.packed_quantity }} units) · {{ readiness.weights.confirmed_grams }} g confirmed + {{ readiness.weights.estimated_grams }} g estimated</p></section>
+{% if entries %}
+<ul class="item-list">
+{% for entry in entries %}
+<li><div class="item-head"><h2>{{ entry.gear_item.name }} × {{ entry.quantity }}</h2><span class="tag">{% if entry.gear_item.verification_status == 'confirmed' %}Confirmed{% else %}Estimated{% endif %}</span></div>
+<p class="meta">{{ entry.gear_item.weight_grams|default_if_none:"Unknown" }}{% if entry.gear_item.weight_grams is not None %} g{% endif %} each{% if entry.packed %} · Packed{% else %} · Not packed{% endif %}</p>
+{% if packing_mutable %}<div class="button-row">
+<form method="post" action="{% url 'trips:bag_item_packed' bag.pk entry.pk %}">{% csrf_token %}<input type="hidden" name="packed" value="{% if entry.packed %}false{% else %}true{% endif %}"><button class="button" type="submit" aria-label="{% if entry.packed %}Mark {{ entry.gear_item.name }} unpacked{% else %}Mark {{ entry.gear_item.name }} packed{% endif %}">{% if entry.packed %}Unpack{% else %}Mark packed{% endif %}</button></form>
+<form method="post" action="{% url 'trips:bag_item_quantity' bag.pk entry.pk %}">{% csrf_token %}<label for="quantity-{{ entry.pk }}">Quantity for {{ entry.gear_item.name }}</label><input id="quantity-{{ entry.pk }}" name="quantity" type="number" min="1" max="32767" value="{{ entry.quantity }}"><button class="button" type="submit">Update quantity</button></form>
+<form method="post" action="{% url 'trips:bag_item_remove' bag.pk entry.pk %}">{% csrf_token %}<button class="button" type="submit">Remove from bag</button></form>
+{% if destinations %}<form method="post" action="{% url 'trips:bag_item_move' bag.pk entry.pk %}">{% csrf_token %}<label for="destination-{{ entry.pk }}">Move {{ entry.gear_item.name }} to</label><select id="destination-{{ entry.pk }}" name="destination_bag_id">{% for destination in destinations %}<option value="{{ destination.pk }}">{{ destination.name }}</option>{% endfor %}</select><button class="button" type="submit">Move</button></form>{% endif %}
+</div>{% endif %}</li>
+{% endfor %}
+</ul>
+{% else %}<p class="empty-state">{% if packing_mutable %}No gear in this bag. Add household gear below.{% else %}No gear is assigned to this read-only bag.{% endif %}</p>{% endif %}
+{% if packing_mutable %}<section aria-labelledby="add-gear-heading"><h2 id="add-gear-heading">Add household gear</h2>
+{% if gear_items %}<form method="post" action="{% url 'trips:bag_item_add' bag.pk %}">{% csrf_token %}<label for="gear-item">Gear item</label><select id="gear-item" name="gear_item_id" required>{% for gear in gear_items %}<option value="{{ gear.pk }}">{{ gear.name }}</option>{% endfor %}</select><label for="new-quantity">Quantity</label><input id="new-quantity" type="number" name="quantity" min="1" max="32767" value="1" required><button class="button button-primary" type="submit">Add gear</button></form>
+{% else %}<p class="empty-state">No household gear is available yet. Add durable gear in Inventory first; Pantry items do not go in bags.</p>{% endif %}
+<form method="post" action="{% url 'trips:bag_delete' bag.pk %}" data-confirm="Delete this bag and its entries? Shared household gear will remain unchanged.">{% csrf_token %}<button class="button" type="submit">Delete bag</button></form></section>{% endif %}
+{% endblock %}

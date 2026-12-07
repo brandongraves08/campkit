@@ -64,7 +64,7 @@ def gear_delete(request, item_id):
     except ProtectedError:
         messages.error(
             request,
-            f"{item.name} cannot be deleted while it is referenced by a trip or saved kit.",
+            f"{item.name} cannot be deleted while it is referenced by a trip, saved kit, or bag.",
             extra_tags="protected-gear",
         )
     else:

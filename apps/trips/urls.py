@@ -4,6 +4,16 @@ from apps.trips import views
 
 app_name = "trips"
 urlpatterns = [
+    path("bags/", views.bag_list, name="bag_list"),
+    path("bags/create/", views.bag_list, name="bag_create"),
+    path("bags/<uuid:bag_id>/", views.bag_detail, name="bag_detail"),
+    path("bags/<uuid:bag_id>/edit/", views.bag_edit, name="bag_edit"),
+    path("bags/<uuid:bag_id>/delete/", views.bag_delete, name="bag_delete"),
+    path("bags/<uuid:bag_id>/gear/", views.bag_item_add, name="bag_item_add"),
+    path("bags/<uuid:bag_id>/gear/<int:entry_id>/packed/", views.bag_item_packed, name="bag_item_packed"),
+    path("bags/<uuid:bag_id>/gear/<int:entry_id>/quantity/", views.bag_item_quantity, name="bag_item_quantity"),
+    path("bags/<uuid:bag_id>/gear/<int:entry_id>/remove/", views.bag_item_remove, name="bag_item_remove"),
+    path("bags/<uuid:bag_id>/gear/<int:entry_id>/move/", views.bag_item_move, name="bag_item_move"),
     path("", views.trip_list, name="trip_list"),
     path("kits/", views.gear_kit_list, name="gear_kit_list"),
     path("kits/<uuid:kit_id>/edit/", views.gear_kit_edit, name="gear_kit_edit"),

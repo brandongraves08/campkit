@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Bags · CampKit{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Your bags</h1>
+  <p class="lede">Organize shared gear by physical bag. Packed status here is independent of trip packing.</p>
+</div>
+<p><a class="button" href="{% url 'trips:trip_list' %}">Trips</a></p>
+{% if bags %}
+<ul class="item-list">
+  {% for bag, readiness in bags %}
+  <li>
+    <div class="item-head"><h2><a href="{% url 'trips:bag_detail' bag.pk %}">{{ bag.name }}</a></h2><span class="tag">{% if bag.trip %}{{ bag.trip.name }}{% else %}Standalone{% endif %}</span></div>
+    <p class="meta">{{ readiness.packed_items }} / {{ readiness.total_items }} entries packed · {{ readiness.weights.total_grams }} g packed</p>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty-state">No bags yet. Create a bag for a trip or keep it standalone.</p>
+{% endif %}
+<section aria-labelledby="create-bag-heading">
+  <h2 id="create-bag-heading">Create a bag</h2>
+  <div class="card"><form method="post">{% csrf_token %}{{ form.as_p }}<button class="button button-primary" type="submit">Create a bag</button></form></div>
+</section>
+{% endblock %}
